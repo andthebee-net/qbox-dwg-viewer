@@ -8,6 +8,8 @@
 - **끼워 넣기** — 다른 웹 프로그램이 이 페이지를 iframe 으로 끼워 넣고 메시지로 열 파일의 주소만 넘깁니다(QBOX 웹하드가 이렇게 씁니다).
   이 페이지는 끼워 넣는 쪽의 코드를 들여오지 않고, 끼워 넣는 쪽도 이 페이지의 코드를 들여오지 않습니다.
 
+도면을 보여 주지 않고 쪽 그림(PNG)으로만 바꾸는 진입도 있습니다 — 아래 '헤드리스 렌더 진입'.
+
 ## 라이선스
 
 **GPL-3.0-or-later** — 전문은 [`LICENSE`](LICENSE). 보증은 없습니다.
@@ -36,10 +38,46 @@ DWG 해석에 [GNU LibreDWG](https://www.gnu.org/software/libredwg/) 의 웹 빌
 
 ## 헤드리스 렌더 진입 (`headless.html` · `src/headless.js`)
 
-서버가 도면을 PDF 사본으로 바꿀 때 브라우저 자동화가 여는 화면이다(사람이 보는 화면이 아니다). `window.qboxHeadless` 로
-`open(url, name)`(배치 목록) · `show(btrId, width, height)`(그 배치를 흰 배경으로 맞춰 그린다) · `canvasRect()` 를 제공한다.
-QBOX 쪽에서는 `tools/dwg-render/render.mjs`(puppeteer)가 임시 정적 서버로 이 빌드와 도면을 주고 배치마다 쪽 그림을 찍는다.
-같은 해석기 · 같은 글꼴을 쓰므로 결과는 웹 뷰어와 같고, GPL 코드는 그 서버 안에서만 돈다.
+도면을 배치(출력 도곽)마다 쪽 그림으로 바꾸는 화면이다(사람이 보는 화면이 아니다). 같은 해석기 · 같은 글꼴을 쓰므로 결과는
+웹 뷰어와 같다. 두 가지로 쓴다 — 쪽을 고르는 규칙과 그리는 방법은 둘이 같다.
+
+**쪽 고르기** — 비어 있지 않은 출력 배치를 탭 순서대로 한 쪽씩. 그런 배치가 없으면 모델 공간 한 장.
+한 번도 열지 않은 배치(그릴 것이 하나도 없는 배치)는 빈 배치로 본다. 쪽 비율은 배치의 출력 용지, 없으면 A3 가로(√2).
+긴 변은 기본 3508px(256 ~ 8192px).
+
+### 브라우저 자동화 (`window.qboxHeadless`)
+
+| 함수 | 하는 일 |
+| --- | --- |
+| `open(url, name)` | 도면을 열고 배치 목록을 돌려준다 `[{ btrId, name, isModel, tabOrder, paper, empty }]` |
+| `pages(layouts, longEdge?, { all? })` | 찍을 쪽과 쪽마다 px 크기 `[{ …배치, width, height }]` (위 규칙. `all` 이면 전부) |
+| `show(btrId, width, height)` | 그 배치를 width×height px 화면에 흰 배경으로 맞춰 그린다 |
+| `canvasRect()` | 찍을 영역 |
+
+QBOX 쪽에서는 `tools/dwg-render/render.mjs`(puppeteer)가 임시 정적 서버로 이 빌드와 도면을 주고 쪽마다 화면을 찍는다
+(서버의 도면 → PDF 사본). GPL 코드는 그 서버 안에서만 돈다.
+
+### 끼워 넣기 (메시지 프로토콜)
+
+다른 웹 프로그램이 `<iframe src="…/headless.html">` 을 숨겨서 끼우고 도면을 넘기면 쪽마다 PNG 를 돌려준다
+(QBOX 의 도면 등록이 이렇게 쓴다 — 도면은 서버로 가지 않고 그 브라우저 안에서 바뀐다).
+
+```
+뷰어 → 끼워 넣는 쪽   { type: 'dwg-render:ready' }
+끼워 넣는 쪽 → 뷰어   { type: 'dwg-render:start', id, url, name, longEdge? }
+뷰어 → 끼워 넣는 쪽   { type: 'dwg-render:page', id, index, total, name, width, height, blob }   // 쪽마다
+                      { type: 'dwg-render:done', id, pages }
+                      { type: 'dwg-render:error', id, message }
+```
+
+- `url` 은 뷰어가 인증 정보 없이 직접 받을 수 있는 주소(끼워 넣는 쪽이 만든 `blob:` 주소도 된다), `name` 은 파일 이름(확장자로 DWG · DXF 를 가린다),
+  `longEdge` 는 쪽 긴 변 px. `id` 는 답에 그대로 돌려준다.
+- `page` 의 `index` 는 0 부터, `name` 은 배치 이름, `blob` 은 width×height px 의 PNG(흰 바탕). `done` 의 `pages` 는 쪽 수.
+- 같은 오리진의 부모 창이 보낸 메시지만 받고, 답도 같은 오리진의 부모 창에만 보낸다.
+- 한 번에 한 작업 — 진행 중에 `start` 가 또 오면 그 `id` 로 `error` 를 답한다. 그릴 내용이 없는 도면 · 깨진 파일도 `error`.
+  `message` 는 화면에 그대로 보여 줄 수 있는 짧은 사유('도면 해석 실패' · '도면에 그릴 내용 없음' …).
+- iframe 은 `display: none` 으로 숨기지 않는다(그릴 자리의 크기를 잴 수 없어 `error` 로 답한다) — 크기 0 + `visibility: hidden` 으로 둔다.
+- 화면 배율(고해상도 화면 · 브라우저 확대)과 무관하게 그림 px = 쪽 px 로 그린다.
 
 ## 빌드
 
@@ -62,7 +100,7 @@ pnpm dev       # http://localhost:5177 (혼자 열기 화면 — '라이선스 �
 결과물은 정적 파일입니다. 어느 경로에 놓아도 됩니다(`base: './'`). 워커 · wasm · 글꼴은 `scripts/copy-assets.mjs` 가
 `node_modules` 에서 `public/` 으로 옮깁니다(원본 그대로).
 
-## 끼워 넣는 방법 (메시지 프로토콜)
+## 뷰어를 끼워 넣는 방법 (메시지 프로토콜)
 
 ```
 끼워 넣는 쪽 → 뷰어   { type: 'dwg-viewer:open', url, name }
