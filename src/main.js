@@ -20,8 +20,9 @@ import {
   LIBREDWG_PARSER_WORKER_FILE,
   MTEXT_RENDERER_WORKER_FILE,
 } from '@mlightcad/cad-simple-viewer'
-import { AcDbDatabaseConverterManager, AcDbFileType } from '@mlightcad/data-model'
-import { AcDbLibreDwgConverter } from '@mlightcad/libredwg-converter'
+import { registerDwgConverter } from './converter.js'
+import { loadFonts } from './fonts.js'
+import { drawnEntityCount, holdDrawing } from './sheets.js'
 
 const note = document.getElementById('note')
 const bar = document.getElementById('bar')
@@ -44,10 +45,7 @@ function tell(state, message) {
 }
 
 const dwgParserUrl = asset(`workers/${LIBREDWG_PARSER_WORKER_FILE}`)
-AcDbDatabaseConverterManager.instance.register(
-  AcDbFileType.DWG,
-  new AcDbLibreDwgConverter({ convertByEntityType: false, useWorker: true, parserWorkerUrl: dwgParserUrl }),
-)
+registerDwgConverter(dwgParserUrl)
 
 const manager = AcApDocManager.createInstance({
   container: document.getElementById('cad'),
@@ -73,7 +71,7 @@ for (const key of [
   AcApSettingManager.instance.set(key, false, { persist: false })
 }
 
-const fontsReady = manager.loadDefaultFonts(['nanumgothic']).catch(() => undefined)
+const fontsReady = loadFonts(manager)
 
 async function fetchContent(url) {
   const res = await fetch(url, { credentials: 'omit' })
@@ -81,6 +79,10 @@ async function fetchContent(url) {
     throw new Error(`파일 수신 실패 (${res.status})`)
   return res.arrayBuffer()
 }
+
+/** 한 화면에 그리는 객체 수 상한 — 도면 수십 장이 든 파일은 외부 참조가 장마다 되풀이되어 수백만 개가 되고, 그리면 브라우저 메모리가 넘친다 */
+const MAX_ENTITIES = 1_000_000
+class TooLarge extends Error {}
 
 let opening = 0
 /** load = 도면 내용(ArrayBuffer)을 돌려주는 함수 — 주소에서 받거나, 고른 파일을 읽는다 */
@@ -92,17 +94,26 @@ async function open(name, load) {
     const content = await load()
     if (turn !== opening)
       return
+    // 해석하는 동안에는 그리지 않고 모아 둔다 — 객체 수를 본 뒤에 그린다
+    const drawing = holdDrawing(manager.curView)
     const ok = await manager.openDocument(name, content, { minimumChunkSize: 1000 })
     if (turn !== opening)
       return
     if (!ok)
       throw new Error('도면 해석 실패')
+    if (drawnEntityCount(manager.curDocument.database) > MAX_ENTITIES) {
+      drawing.drop()
+      throw new TooLarge('객체 수 초과')
+    }
+    drawing.release()
     manager.curView.zoomToFitDrawing(3000)
     tell('done')
   }
-  catch {
-    if (turn === opening)
-      tell('error', standalone ? '도면 표시 불가합니다.' : '도면 표시 불가합니다. 다운로드 후 확인 가능합니다.')
+  catch (error) {
+    if (turn === opening) {
+      const reason = error instanceof TooLarge ? '도면 여러 장이 든 대용량 파일 — 화면 표시 불가합니다.' : '도면 표시 불가합니다.'
+      tell('error', standalone ? reason : `${reason} 다운로드 후 확인 가능합니다.`)
+    }
   }
 }
 

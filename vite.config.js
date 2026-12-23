@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { defineConfig } from 'vite'
+import { patchLibs } from './scripts/patch-libs.mjs'
 import { bundleBanner, noticeFiles, sourceUrlMissing } from './scripts/notices.mjs'
 
 // 결과물 위치: DWG_VIEWER_OUT_DIR > (QBOX 저장소 안이면) 프론트의 public/dwg-viewer > dist
@@ -31,7 +32,7 @@ function legalNotices() {
 
 export default defineConfig({
   base: './',
-  plugins: [legalNotices()],
+  plugins: [patchLibs(), legalNotices()],
   build: {
     outDir,
     emptyOutDir: true,

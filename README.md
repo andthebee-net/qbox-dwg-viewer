@@ -67,7 +67,7 @@ CAD 파일 선택 → 숨김 iframe 의 헤드리스 렌더링 → 레이아웃�
 ![QBOX 도면 관리 CAD 변환](docs/qbox-drawing-register.svg)
 
 - 사용 엔트리: `headless.html` + `dwg-render:*` 프로토콜
-- 레이아웃 1개 = 도면 1건 자동 분리
+- 레이아웃 1개(미사용 시 도면 테두리 1개) = 도면 1건 자동 분리
 - 원본 DWG 의 서버 미전송 — 변환 결과 이미지만 업로드
 
 ### 3. 대용량 도면 PDF 미리보기 — 서버 헤드리스 렌더링
@@ -119,16 +119,24 @@ sequenceDiagram
 flowchart TD
   A["도면 열기"] --> B{"내용 있는 출력 레이아웃<br/>존재 여부"}
   B -- "있음" --> C["레이아웃별 1페이지<br/>(탭 순서)"]
-  B -- "없음" --> D["모델 공간 1페이지"]
+  B -- "없음" --> S{"모델 공간의<br/>도면 테두리 존재 여부"}
+  S -- "있음" --> T["도면 테두리별 1페이지<br/>(도면번호 순)"]
+  S -- "없음" --> D["모델 공간 1페이지"]
   C --> E{"출력 용지 설정<br/>존재 여부"}
   D --> E
+  T --> F2["테두리 비율 적용"]
   E -- "있음" --> F["용지 비율 적용"]
   E -- "없음" --> G["A3 가로 비율 (√2)"]
   F --> H["긴 변 기본 3508px<br/>(허용 범위 256 ~ 8192px)"]
   G --> H
+  F2 --> H
 ```
 
 - 빈 레이아웃 = 렌더링 대상 엔티티 0건 레이아웃(미사용 레이아웃 포함)
+- 도면 테두리 = 용지 비율(√2)의 표제란 블록, 없으면 같은 크기로 2회 이상 반복되는 사각형 — 모델 공간 객체의 50% 이상 포함 시 적용 (`src/geometry.js`)
+- 도면 테두리별 렌더링 = 테두리에 걸친 객체만 선별 → 렌더링 → 해제. 전체 동시 렌더링 없음(대용량 도면의 메모리 초과 방지)
+- 도면번호 · 도면명 = 표제란의 항목명('도면번호' · 'DRAWING NO.' · '도면명' 등) 기준 추출 (`src/title.js`), 추출 실패 시 빈 문자열
+- 외부 참조 자르기(XCLIP) = 도면 테두리별 렌더링에 한해 적용
 - 페이지 선정 · 렌더링 방식 = 아래 두 호출 방식 공통
 
 ### 방식 A — 브라우저 자동화 API (`window.qboxHeadless`)
@@ -137,9 +145,9 @@ Puppeteer 등 자동화 도구용 전역 API.
 
 | 함수 | 기능 |
 | --- | --- |
-| `open(url, name)` | 도면 로드, 레이아웃 목록 반환 `[{ btrId, name, isModel, tabOrder, paper, empty }]` |
-| `pages(layouts, longEdge?, { all? })` | 출력 대상 페이지 · 페이지별 px 크기 반환 `[{ …레이아웃, width, height }]` (`all` = 전체 레이아웃) |
-| `show(btrId, width, height)` | 해당 레이아웃의 width×height px 흰 배경 렌더링 |
+| `open(url, name)` | 도면 로드, 레이아웃 목록 반환 `[{ btrId, name, isModel, tabOrder, paper, empty, sheets? }]` (`sheets` = 모델 공간의 도면 테두리 목록) |
+| `pages(layouts, longEdge?, { all? })` | 출력 대상 페이지 · 페이지별 px 크기 반환 `[{ …레이아웃, width, height, sheet? }]` (`all` = 전체 레이아웃) |
+| `show(btrId, width, height, sheet?)` | 해당 레이아웃(`sheet` 지정 시 해당 도면 테두리)의 width×height px 흰 배경 렌더링 |
 | `canvasRect()` | 스크린샷 대상 영역 반환 |
 
 QBOX 서버 구성: `tools/dwg-render/render.mjs`(Puppeteer) — 임시 정적 서버로 뷰어 빌드 · 도면 제공 → 페이지별 스크린샷 → PDF 병합.
@@ -156,7 +164,7 @@ sequenceDiagram
   V-->>H: dwg-render:ready
   H->>V: dwg-render:start { id, url, name, longEdge? }
   loop 페이지별
-    V-->>H: dwg-render:page { id, index, total, name, width, height, blob }
+    V-->>H: dwg-render:page { id, index, total, name, number, title, area, width, height, blob }
   end
   alt 성공
     V-->>H: dwg-render:done { id, pages }
@@ -169,7 +177,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `dwg-render:ready` | 뷰어 → 호스트 | — |
 | `dwg-render:start` | 호스트 → 뷰어 | `id` · `url` · `name` · `longEdge?` |
-| `dwg-render:page` | 뷰어 → 호스트 | `id` · `index`(0부터) · `total` · `name`(레이아웃명) · `width` · `height` · `blob`(PNG · 흰 배경) |
+| `dwg-render:page` | 뷰어 → 호스트 | `id` · `index`(0부터) · `total` · `name`(레이아웃명 또는 '도면번호 도면명') · `number` · `title`(표제란 추출값) · `area`(추출 위치 `{ x, y, w, h }`, 0~1) · `width` · `height` · `blob`(PNG · 흰 배경) |
 | `dwg-render:done` | 뷰어 → 호스트 | `id` · `pages`(페이지 수) |
 | `dwg-render:error` | 뷰어 → 호스트 | `id` · `message`(화면 표시용 사유) |
 
@@ -201,6 +209,8 @@ pnpm dev       # http://localhost:5177 (단독 실행 화면 — '라이선스 �
 
 - 산출물 = 정적 파일, 임의 경로 배치 가능 (`base: './'`)
 - 워커 · wasm · 폰트: `scripts/copy-assets.mjs` 가 `node_modules` → `public/` 복사 (원본 무수정)
+- 스플라인 계산 가속: `scripts/patch-libs.mjs` 가 빌드 중 `@mlightcad/geometry-engine` 의 계산 반복문 1곳 보완 (결과 동일, 설치 파일 무수정)
+- 굵은 선 양면 그리기: 같은 파일이 `three` 의 `LineMaterial` 에 `side = DoubleSide` 추가 — 거울로 뒤집어 놓은 블록(좌우 대칭 세대)의 선이 빠지던 문제
 
 ## 라이선스
 
@@ -281,5 +291,9 @@ flowchart LR
 | 항목 | 내용 |
 | --- | --- |
 | 구버전 포맷 (R14) | 일부 텍스트의 `?` 표시 가능 |
-| 외부 참조(Xref) · 배경 이미지 | 미지원 |
+| 외부 참조(Xref) | 파일에 결합(Bind)된 참조만 지원 |
+| 외부 참조 자르기(XCLIP) | 헤드리스의 도면 테두리별 렌더링만 지원, 웹 뷰어 미지원 |
+| 배경 이미지 | 미지원 |
+| 웹 뷰어의 객체 수 | 모델 공간 100만 개 초과(블록 반복 포함) 시 표시 불가 안내 — 헤드리스는 도면 테두리별 렌더링으로 변환 가능 |
+| 동봉 폰트에 없는 기호 | 동일 의미 문자로 대체(㎡ → m²) |
 | 초기 로딩 | 최초 실행 시 파서(wasm) 약 11MB 다운로드 |
