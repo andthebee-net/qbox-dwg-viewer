@@ -131,7 +131,8 @@ async function open(url, name) {
   if (!await readDocument(name, content))
     throw new RenderError('도면 해석 실패')
   // 선 두께는 여는 옵션(lwdisplay)으로 켜지 않는다 — 라이브러리가 화면과 도면층을 비우고 다시 그려, 그 사이에 그린 치수가 빠진다
-  manager.curView.renderer.showLineWeight = true
+  // 서버 렌더(끼워 넣지 않은 때)는 그래픽 장치가 없어 굵은 선 한 장에 수십 초가 든다 — 가는 선으로 그린다. 빠지는 것은 없다
+  manager.curView.renderer.showLineWeight = !!host
   const db = manager.curDocument.database
   const layouts = listLayouts(db)
   const model = layouts.find(l => l.isModel)
