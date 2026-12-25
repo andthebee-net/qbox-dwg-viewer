@@ -137,6 +137,7 @@ flowchart TD
 - 도면 테두리별 렌더링 = 테두리에 걸친 객체만 선별 → 렌더링 → 해제. 전체 동시 렌더링 없음(대용량 도면의 메모리 초과 방지)
 - 도면번호 · 도면명 = 표제란의 항목명('도면번호' · 'DRAWING NO.' · '도면명' 등) 기준 추출 (`src/title.js`), 추출 실패 시 빈 문자열
 - 외부 참조 자르기(XCLIP) = 도면 테두리별 렌더링에 한해 적용
+- 도면 글자 · 붙여 넣은 개체 = 도면 테두리별 렌더링에 한해 추출 (`src/texts.js`)
 - 페이지 선정 · 렌더링 방식 = 아래 두 호출 방식 공통
 
 ### 방식 A — 브라우저 자동화 API (`window.qboxHeadless`)
@@ -164,7 +165,7 @@ sequenceDiagram
   V-->>H: dwg-render:ready
   H->>V: dwg-render:start { id, url, name, longEdge? }
   loop 페이지별
-    V-->>H: dwg-render:page { id, index, total, name, number, title, area, width, height, blob }
+    V-->>H: dwg-render:page { id, index, total, name, number, title, area, content, width, height, blob }
   end
   alt 성공
     V-->>H: dwg-render:done { id, pages }
@@ -177,9 +178,16 @@ sequenceDiagram
 | --- | --- | --- |
 | `dwg-render:ready` | 뷰어 → 호스트 | — |
 | `dwg-render:start` | 호스트 → 뷰어 | `id` · `url` · `name` · `longEdge?` |
-| `dwg-render:page` | 뷰어 → 호스트 | `id` · `index`(0부터) · `total` · `name`(레이아웃명 또는 '도면번호 도면명') · `number` · `title`(표제란 추출값) · `area`(추출 위치 `{ x, y, w, h }`, 0~1) · `width` · `height` · `blob`(PNG · 흰 배경) |
+| `dwg-render:page` | 뷰어 → 호스트 | `id` · `index`(0부터) · `total` · `name`(레이아웃명 또는 '도면번호 도면명') · `number` · `title`(표제란 추출값) · `area`(추출 위치 `{ x, y, w, h }`, 0~1) · `content`(도면 글자 · 붙여 넣은 개체 — 아래 표, 도면 테두리로 나눈 페이지만 · 그 외 `null`) · `width` · `height` · `blob`(PNG · 흰 배경) |
 | `dwg-render:done` | 뷰어 → 호스트 | `id` · `pages`(페이지 수) |
 | `dwg-render:error` | 뷰어 → 호스트 | `id` · `message`(화면 표시용 사유) |
+
+`content` 구성 (좌표 = 도면 폭 · 높이 대비 0~1, 왼쪽 위 기준)
+
+| 항목 | 내용 |
+| --- | --- |
+| `words` | `[글자, x, y, w, h, 글자 높이(도면 폭 대비)]` 배열 — 도면에 표시되는 글자만(꺼지거나 동결된 도면층 · 외부 참조 자르기 밖 제외), 최대 30,000개 |
+| `embeds` | `{ box: [x, y, w, h], data: Uint8Array }` 배열 — 도면에 붙여 넣은 개체(OLE)의 원자료, 해석 없음 |
 
 - `url`: 인증 정보 없이 직접 수신 가능한 주소 (호스트 생성 `blob:` URL 포함)
 - `id`: 요청 식별자 — 응답에 그대로 반환

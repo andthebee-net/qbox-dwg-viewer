@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { apply, findSheets, invert, isPaperShape, multiply, readingOrder } from '../src/geometry.js'
+import { apply, containsPoint, findSheets, invert, isPaperShape, multiply, ratioBox, readingOrder } from '../src/geometry.js'
 import { plainText, readTitle } from '../src/title.js'
 
 const sheet = (x, y, s = 1) => ({ x0: x, y0: y, x1: x + 420 * s, y1: y + 297 * s })
@@ -12,6 +12,13 @@ test('변환 — 되돌리면 제자리', () => {
   const [x, y] = apply(invert(m), ...apply(m, 11, 13))
   assert.ok(Math.abs(x - 11) < 1e-9 && Math.abs(y - 13) < 1e-9)
   assert.equal(invert([0, 0, 0, 0, 1, 1]), null)
+})
+
+test('글자 자리 — 왼쪽 위 기준 비율, 잘린 경계 안팎', () => {
+  assert.deepEqual(ratioBox({ x0: 142, y0: 297, x1: 184, y1: 326.7 }, sheet(100, 100)), [0.1, (397 - 326.7) / 297, 0.1, (326.7 - 297) / 297])
+  const corner = [[0, 0], [10, 0], [10, 10], [5, 10], [5, 5], [0, 5]]
+  assert.ok(containsPoint(corner, 7, 8) && containsPoint(corner, 2, 2))
+  assert.ok(!containsPoint(corner, 2, 8) && !containsPoint(corner, 12, 2))
 })
 
 test('용지 비율 — 가로 · 세로 모두, 정사각형은 아니다', () => {

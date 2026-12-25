@@ -55,6 +55,25 @@ export function grow(b, ratio) {
   return { x0: b.x0 - dx, y0: b.y0 - dy, x1: b.x1 + dx, y1: b.y1 + dy }
 }
 
+/** 다각형 안의 점인가 */
+export function containsPoint(polygon, x, y) {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [[xi, yi], [xj, yj]] = [polygon[i], polygon[j]]
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi)
+      inside = !inside
+  }
+  return inside
+}
+
+/** 도면 안의 상자 → [x, y, w, h] — 도면 폭 · 높이 대비 0~1, 왼쪽 위 기준 */
+export const ratioBox = (b, sheet) => [
+  (b.x0 - sheet.x0) / width(sheet),
+  (sheet.y1 - b.y1) / height(sheet),
+  width(b) / width(sheet),
+  height(b) / height(sheet),
+]
+
 /** 축에 나란한 네모인가 — 네모이고 상자를 꽉 채우면 잘라 그리지 않고 상자로 고르기만 해도 된다 */
 export function isAxisRect(points) {
   const box = boxOfPoints(points)

@@ -22,7 +22,7 @@ const FINEST_EDGE = 8192
 const boxes = new WeakMap()
 const blockInfos = new WeakMap()
 
-function affineOf(ref) {
+export function affineOf(ref) {
   const e = ref.getFullInsertionTransform().elements
   return [e[0], e[1], e[4], e[5], e[12], e[13]]
 }
@@ -64,16 +64,17 @@ function blockInfo(block, clips) {
   return info
 }
 
-function clipPolygon(ref, clips) {
+/** 외부 참조 자르기의 경계(그 참조가 놓인 공간 기준 — `outer` 를 주면 그 바깥 공간) — 자르지 않았으면 null */
+export function clipPolygon(ref, clips, outer = IDENTITY) {
   const clip = clips.get(ref.objectId)
   if (!clip)
     return null
-  const m = affineOf(ref)
+  const m = multiply(outer, affineOf(ref))
   return clip.map(([x, y]) => apply(m, x, y))
 }
 
 /** 객체의 상자(그 객체가 든 공간 기준) — 알 수 없으면 null */
-function boxOf(entity, clips) {
+export function boxOf(entity, clips) {
   if (boxes.has(entity))
     return boxes.get(entity)
   let box = null

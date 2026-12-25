@@ -11,7 +11,7 @@
  *  2) 끼워 넣기 — 다른 웹 프로그램이 숨은 iframe 으로 끼우고 메시지로 도면을 넘기면 쪽마다 PNG 를 돌려준다
  *       뷰어 → 끼워 넣는 쪽  { type: 'dwg-render:ready' }                          // 받을 준비가 됐다
  *       끼워 넣는 쪽 → 뷰어  { type: 'dwg-render:start', id, url, name, longEdge? } // 같은 오리진의 부모 창이 보낸 것만 받는다
- *       뷰어 → 끼워 넣는 쪽  { type: 'dwg-render:page', id, index, total, name, number, title, area, width, height, blob }  // 쪽마다 (index 는 0 부터, name 은 배치 이름 또는 '도면번호 도면명', number · title 은 표제란에서 읽은 것 — 없으면 빈 글자, area 는 그 자리 { x, y, w, h } 0~1 — 없으면 null, blob 은 PNG)
+ *       뷰어 → 끼워 넣는 쪽  { type: 'dwg-render:page', id, index, total, name, number, title, area, content, width, height, blob }  // 쪽마다 (index 는 0 부터, name 은 배치 이름 또는 '도면번호 도면명', number · title 은 표제란에서 읽은 것 — 없으면 빈 글자, area 는 그 자리 { x, y, w, h } 0~1 — 없으면 null, content 는 도면에 적힌 글자와 붙여 넣은 표 { words, embeds }(texts.js) — 도면 테두리로 나눈 쪽만, 그 밖은 null, blob 은 PNG)
  *                            { type: 'dwg-render:done', id, pages }               // 끝 (pages = 쪽 수)
  *                            { type: 'dwg-render:error', id, message }            // 실패 (한 번에 한 작업 — 진행 중에 또 오면 이것으로 답한다)
  *
@@ -30,6 +30,7 @@ import { AcGeBox2d, acdbHostApplicationServices } from '@mlightcad/data-model'
 import { registerDwgConverter } from './converter.js'
 import { loadFonts } from './fonts.js'
 import { clearBlockCache, clearScene, clipPath, draw, holdDrawing, sheetLayers, sheetsOf } from './sheets.js'
+import { contentOfSheet } from './texts.js'
 
 const asset = path => new URL(path, document.baseURI).href
 const container = document.getElementById('cad')
@@ -367,6 +368,19 @@ async function toPng(canvas) {
   return blob
 }
 
+/** 도면에 적힌 글자 — 읽지 못해도 그림은 그대로 돌려준다 */
+function contentOf(sheet) {
+  if (!sheet)
+    return null
+  try {
+    return contentOfSheet(manager.curDocument.database, sheet)
+  }
+  catch (error) {
+    console.error('[dwg-render] 도면 글자 읽기 실패', error)
+    return null
+  }
+}
+
 let busy = false
 
 async function exportPages({ id, url, name, longEdge }) {
@@ -390,7 +404,7 @@ async function exportPages({ id, url, name, longEdge }) {
       if (shown.width !== sheet.width || shown.height !== sheet.height)
         throw new RenderError('도면 변환 화면 크기 설정 실패')
       const blob = await snapshot(sheet.width, sheet.height)
-      reply('dwg-render:page', { index, total: sheets.length, name: sheet.name, number: sheet.sheet?.number ?? '', title: sheet.sheet?.title ?? '', area: sheet.sheet?.area ?? null, width: sheet.width, height: sheet.height, blob })
+      reply('dwg-render:page', { index, total: sheets.length, name: sheet.name, number: sheet.sheet?.number ?? '', title: sheet.sheet?.title ?? '', area: sheet.sheet?.area ?? null, content: contentOf(sheet.sheet), width: sheet.width, height: sheet.height, blob })
     }
     reply('dwg-render:done', { pages: sheets.length })
   }
