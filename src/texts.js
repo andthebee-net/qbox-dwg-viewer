@@ -1,7 +1,7 @@
 /**
  * 도면 한 장(도면 테두리 안)에 적힌 글자와 붙여 넣은 표(OLE)의 원자료 — 자리와 함께.
  *
- * 그림에 보이는 것만 낸다: 꺼지거나 얼린 도면층, 잘린 외부 참조의 경계 밖 글자는 뺀다.
+ * 그림에 보이는 것만 낸다: 꺼지거나 얼린 도면층 · 인쇄하지 않는 도면층(설계자 확인용 메모), 잘린 외부 참조의 경계 밖 글자는 뺀다.
  * 표의 원자료는 해석하지 않고 그대로 넘긴다 — 무엇이 들었는지는 받는 쪽이 읽는다.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -21,7 +21,7 @@ const DEPTH_MAX = 12
 function hiddenLayers(db) {
   const names = new Set()
   for (const layer of db.tables.layerTable.newIterator()) {
-    if (layer.isOff || layer.isFrozen)
+    if (layer.isOff || layer.isFrozen || !db.isLayerDrawable(layer.name))
       names.add(layer.name)
   }
   return names
